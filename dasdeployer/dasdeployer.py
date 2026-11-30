@@ -435,6 +435,8 @@ def exit_demo() -> None:
     # Same lights as at startup, while the menu is up
     hw.rgb.pulseButton(Color.RED, 1)
     hw.rgb.unicornRing(25)
+    hw.leds.off()
+    hw.switch_lights.off()
     demo_mode = False
 
 
