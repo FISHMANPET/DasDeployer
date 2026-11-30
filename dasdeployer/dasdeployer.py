@@ -19,6 +19,7 @@ __version__ = "0.0.0-auto.0"
 __repo__ = "https://github.com/FISHMANPET/DasDeployer.git"
 
 TITLE = ">>> Das Deployer <<<"
+DEMO_MODE_NAME = "Demo Mode"
 
 # Set up in main() from the command line arguments
 hw: DasHardware
@@ -32,6 +33,7 @@ last_result = QueryResult()
 keys_enabled = True
 enable_main = True
 select_project_index = 0
+demo_mode = False
 pipes: Pipelines | None = None
 
 params: dict[str, str] = {}
@@ -354,21 +356,38 @@ def deploy_finished(result: QueryResult, build: BuildState, environment: str) ->
     )
 
 
+def menu_option_count() -> int:
+    # Every configured project, plus Demo Mode at the end
+    return len(DAS_CONFIGS) + 1
+
+
+def demo_mode_selected() -> bool:
+    return select_project_index == len(DAS_CONFIGS)
+
+
+def menu_option_name() -> str:
+    if demo_mode_selected():
+        return DEMO_MODE_NAME
+    return str(DAS_CONFIGS[select_project_index].name)
+
+
 def select_project_previous() -> None:
     global select_project_index
-    select_project_index = select_project_index - 1
-    if select_project_index < 0:
-        select_project_index = select_project_index + len(DAS_CONFIGS)
+    select_project_index = (select_project_index - 1) % menu_option_count()
     select_project_menu()
 
 
 def select_project_next() -> None:
     global select_project_index
-    select_project_index = (select_project_index + 1) % len(DAS_CONFIGS)
+    select_project_index = (select_project_index + 1) % menu_option_count()
     select_project_menu()
 
 
 def select_project_select() -> None:
+    if demo_mode_selected():
+        global demo_mode
+        demo_mode = True
+        return
     hw.lcd.message = format_lcd_message(
         TITLE,
         "Project Selected:",
@@ -383,7 +402,7 @@ def select_project_menu() -> None:
     hw.lcd.message = format_lcd_message(
         TITLE,
         "Select a project",
-        DAS_CONFIGS[select_project_index].name,
+        menu_option_name(),
         "<-  -> Select"
     )
     hw.switch_lights.red.on()
@@ -392,6 +411,31 @@ def select_project_menu() -> None:
     hw.switches.red.when_pressed = select_project_previous
     hw.switches.yellow.when_pressed = select_project_next
     hw.switches.green.when_pressed = select_project_select
+
+
+def run_demo() -> None:
+    """Light show only: no pipelines are loaded and only blue (held) does anything."""
+    toggle_main_off()
+    hw.lcd.message = format_lcd_message(TITLE, "", DEMO_MODE_NAME, "Hold blue to exit")
+    hw.rgb.pulseButton(Color.BLUE, 1)
+    hw.rgb.unicornRing(25)
+    hw.rgb.chaseKey1(Color.YELLOW)
+    hw.rgb.chaseKey2(Color.YELLOW)
+    hw.leds.blink(0.5, 0.5, 0, 0, None, True)
+    hw.switch_lights.blink(1, 1, 0.5, 0.5, None, True)
+    hw.switches.blue.when_held = exit_demo
+
+
+def exit_demo() -> None:
+    """Blue held in demo mode: back to the project menu (app_main shows it)."""
+    global demo_mode
+    hw.switches.blue.when_held = None
+    hw.rgb.stopKey1()
+    hw.rgb.stopKey2()
+    # Same lights as at startup, while the menu is up
+    hw.rgb.pulseButton(Color.RED, 1)
+    hw.rgb.unicornRing(25)
+    demo_mode = False
 
 
 def update_display(result: QueryResult) -> None:
@@ -503,14 +547,19 @@ def app_main() -> None:
     hw.leds.blink(0.5, 0.5, 0, 0, 2, False)
     hw.switch_lights.blink(1, 1, 0.5, 0.5, 2, False)
     hw.lcd.message = TITLE
-    if len(DAS_CONFIGS) == 1:
-        global pipes
-        pipes = DAS_CONFIGS[select_project_index].pipeline_class(DAS_CONFIGS[select_project_index])
-    else:
+    # Always offer the menu, since Demo Mode is an option alongside the projects.
+    # Demo mode returns here when blue is held, so loop until a project loads.
+    while True:
         select_project_menu()
-    while not pipes:
-        sleep(1)
+        while not pipes and not demo_mode:
+            sleep(1)
+        if not demo_mode:
+            break
+        run_demo()
+        while demo_mode:
+            sleep(1)
 
+    assert pipes is not None
     toggle_main_on()
 
     # Set up build polling.
