@@ -200,14 +200,17 @@ class GhaPollStatusThread(PollStatusThread):
                     if self._last_result.enable_tst:
                         self._last_result.branch_tst = value.branch
                     else:
-                        self._last_result.branch_dev = 'master'
+                        self._last_result.branch_tst = 'master'
                     state = cast(GhaBuildState, self._last_result.build_tst)
                     # state = self._last_result.build_tst
                     # result.deploying_tst = deploying
                     # result.build_tst = buildDef.latest_build
                 elif e == 'Stage':
                     self._last_result.enable_stage = bool(value)
-                    self._last_result.branch_stage = 'master'
+                    if self._last_result.enable_stage:
+                        self._last_result.branch_stage = value.branch
+                    else:
+                        self._last_result.branch_stage = 'master'
                     state = cast(GhaBuildState, self._last_result.build_stage)
                     # state = self._last_result.build_stage
                     # result.deploying_stage = deploying
