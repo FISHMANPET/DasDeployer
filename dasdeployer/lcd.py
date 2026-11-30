@@ -31,6 +31,8 @@ Code inspired by Adafruit's excellent CircuitPython CharLCD library
 import smbus2
 import time
 
+from hardware.base import Lcd
+
 __version__ = "0.0.0-auto.0"
 __repo__ = "https://github.com/martinwoodward/DasDeployer.git"
 
@@ -45,7 +47,7 @@ _ENABLE = 0b00000100  # Enable bit
 _DELAY = 0.0003
 
 
-class LCD_HD44780_I2C:
+class LCD_HD44780_I2C(Lcd):
     def __init__(self, cols=20, rows=4, address=0x27) -> None:
         self.cols = cols
         self.rows = rows

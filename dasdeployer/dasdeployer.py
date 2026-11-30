@@ -1,36 +1,29 @@
 #!/usr/bin/env python3
 
-from gpiozero import LEDBoard, ButtonBoard, Button, CPUTemperature
-from subprocess import check_call
+from __future__ import annotations
+
+import argparse
+import importlib
 from time import sleep, time
-from lcd import LCD_HD44780_I2C
-from rgb import Color, RGBButton
+from hardware import INTERFACES, create_hardware
+from rgb import Color
 from pipelines import Pipelines, QueryResult, QueryResultStatus, BuildState
-from local_settings import DAS_CONFIGS, PromptedParameter
-from serial import Serial
 
-from typing import cast, Optional, Tuple, Dict
-
+from typing import TYPE_CHECKING, Any, cast, Optional, Tuple, Dict, List
 
 import socket
+
+if TYPE_CHECKING:
+    from hardware.base import DasHardware
 
 __version__ = "0.0.0-auto.0"
 __repo__ = "https://github.com/FISHMANPET/DasDeployer.git"
 
 TITLE = ">>> Das Deployer <<<"
 
-# Define controls
-switchLight = LEDBoard(red=17, yellow=22, green=9, blue=11, pwm=True)
-switch = ButtonBoard(red=18, yellow=23, green=25, blue=8, hold_time=5)
-toggleLight = LEDBoard(dev=0, test=26, stage=6, prod=19)
-toggle = ButtonBoard(dev=1, test=20, stage=12, prod=16, pull_up=False)
-keys = ButtonBoard(one=14, two=15)
-leds = LEDBoard(switchLight, toggleLight)
-lcd = LCD_HD44780_I2C()
-rgbmatrix = RGBButton()
-big_button = Button(7)
-serial = Serial(baudrate=9600, timeout=0)
-serial.port = '/dev/ttyACM1'
+# Set up in main() from the command line arguments
+hw: DasHardware
+DAS_CONFIGS: List[Any] = []
 
 key_one_time = 0.0
 key_two_time = 0.0
@@ -100,28 +93,27 @@ def format_lcd_message(
 
 
 def shutdown() -> None:
-    lcd.message = "Switching off..."
+    hw.lcd.message = "Switching off..."
     sleep(3)
-    leds.off()
-    check_call(['sudo', 'poweroff'])
+    hw.leds.off()
+    hw.system.poweroff()
 
 
 def reboot() -> None:
-    lcd.message = "Das rebooting..."
-    leds.off()
-    check_call(['sudo', 'reboot'])
+    hw.lcd.message = "Das rebooting..."
+    hw.leds.off()
+    hw.system.reboot()
 
 
 def reload_pipes() -> None:
-    lcd.message = "Reloading pipelines"
+    hw.lcd.message = "Reloading pipelines"
     global pipes
     pipes = DAS_CONFIGS[select_project_index].pipeline_class(DAS_CONFIGS[select_project_index])
     sleep(3)
-    cpu = CPUTemperature()
-    lcd.message = format_lcd_message(
+    hw.lcd.message = format_lcd_message(
         TITLE,
         f"IP:  {get_ip()}",
-        f"CPU: {str(round(cpu.temperature))}{chr(0xDF)}",
+        f"CPU: {str(round(hw.system.cpu_temperature))}{chr(0xDF)}",
         "Off Reset Pipes Back"
     )
 
@@ -142,26 +134,6 @@ def prod_deploy() -> None:
     deploy_question("Prod")
 
 
-def get_prompt_value(prompt: PromptedParameter) -> str:
-    with serial as s:
-        s.write(b"start")
-        print("sent start")
-        sleep(1)
-        s.write((prompt.allowed_chars).encode())
-        print("sent alllowed chars")
-        response = ""
-        while not response:
-            result = s.readline()
-            if result:
-                response = result.decode().strip()
-                print(response)
-
-        sleep(1)
-        s.write(b"end")
-
-    return response
-
-
 def deploy_question(environment: str) -> None:
     print("Toggle up")
     print(environment)
@@ -174,7 +146,7 @@ def deploy_question(environment: str) -> None:
         env = pipes.config.environments[environment]
         if env:
             for prompt in env.prompted_parms:
-                value = get_prompt_value(prompt)
+                value = hw.keypad.prompt(prompt.allowed_chars)
                 print(f"value={value} param_name={prompt.paramater_name}")
                 print(f"params before={params}")
                 params[prompt.paramater_name] = value
@@ -184,13 +156,13 @@ def deploy_question(environment: str) -> None:
 
 
     if keys_enabled:
-        keys.one.when_pressed = turn_one
-        keys.two.when_pressed = turn_two
-        rgbmatrix.fillButton(Color.OFF)
-        rgbmatrix.pulseRing(Color.YELLOW)
-        rgbmatrix.chaseKey1(Color.YELLOW)
-        rgbmatrix.chaseKey2(Color.YELLOW)
-        lcd.message = format_lcd_message(
+        hw.keys.one.when_pressed = turn_one
+        hw.keys.two.when_pressed = turn_two
+        hw.rgb.fillButton(Color.OFF)
+        hw.rgb.pulseRing(Color.YELLOW)
+        hw.rgb.chaseKey1(Color.YELLOW)
+        hw.rgb.chaseKey2(Color.YELLOW)
+        hw.lcd.message = format_lcd_message(
             TITLE,
             "Turn Keys",
             "to activate"
@@ -201,13 +173,13 @@ def deploy_question(environment: str) -> None:
 
 def deploy_question2() -> None:
     print("Toggle up2")
-    if keys.one.when_pressed:
-        keys.one.when_pressed = None
-    if keys.two.when_pressed:
-        keys.two.when_pressed = None
+    if hw.keys.one.when_pressed:
+        hw.keys.one.when_pressed = None
+    if hw.keys.two.when_pressed:
+        hw.keys.two.when_pressed = None
     if keys_enabled:
-        rgbmatrix.pulseKey1(Color.GREEN)
-        rgbmatrix.pulseKey2(Color.GREEN)
+        hw.rgb.pulseKey1(Color.GREEN)
+        hw.rgb.pulseKey2(Color.GREEN)
     global active_environment
     environment = active_environment
     active_environment = None
@@ -223,44 +195,44 @@ def deploy_question2() -> None:
         else:
             line3 = ""
         line4 = f"to {environment}?"
-        lcd.message = format_lcd_message(TITLE, line2, line3, line4)
+        hw.lcd.message = format_lcd_message(TITLE, line2, line3, line4)
     elif environment == 'Prod':
         line2 = "Deploy to Prod?"
-        lcd.message = format_lcd_message(TITLE, line2)
+        hw.lcd.message = format_lcd_message(TITLE, line2)
 
-    rgbmatrix.pulseButton(Color.RED, 1)
-    rgbmatrix.unicornRing(25)
-    big_button.when_pressed = deploy
+    hw.rgb.pulseButton(Color.RED, 1)
+    hw.rgb.unicornRing(25)
+    hw.big_button.when_pressed = deploy
 
 
 def deploy() -> None:
     # Find what we should be deploying.
     deploy_env = None
-    if (toggle.prod.value):
+    if (hw.toggles.prod.value):
         deploy_env = "Prod"
-    elif (toggle.test.value):
+    elif (hw.toggles.test.value):
         deploy_env = "Test"
-    elif (toggle.stage.value):
+    elif (hw.toggles.stage.value):
         deploy_env = "Stage"
-    elif (toggle.dev.value):
+    elif (hw.toggles.dev.value):
         deploy_env = "Dev"
     else:
         return
 
     # Approve it.
 
-    big_button.when_pressed = None
-    rgbmatrix.fillButton(Color.WHITE)
-    rgbmatrix.stopRing()
-    rgbmatrix.stopKey1()
-    rgbmatrix.stopKey2()
+    hw.big_button.when_pressed = None
+    hw.rgb.fillButton(Color.WHITE)
+    hw.rgb.stopRing()
+    hw.rgb.stopKey1()
+    hw.rgb.stopKey2()
 
-    lcd.message = format_lcd_message(TITLE, f"Deploying to {deploy_env}")
+    hw.lcd.message = format_lcd_message(TITLE, f"Deploying to {deploy_env}")
     if pipes:
         build_result = pipes.approve(deploy_env, params)
-        rgbmatrix.chaseRing(Color.BLUE, 1)
+        hw.rgb.chaseRing(Color.BLUE, 1)
         if build_result is not None:
-            lcd.message = format_lcd_message(
+            hw.lcd.message = format_lcd_message(
                 TITLE,
                 f"Build {build_result.number}",
                 f"triggered to {deploy_env}"
@@ -272,12 +244,12 @@ def toggle_release() -> None:
     global key_two_time, key_one_time
     key_one_time = 0.0
     key_two_time = 0.0
-    rgbmatrix.stopKey1()
-    rgbmatrix.stopKey2()
-    if keys.one.when_pressed:
-        keys.one.when_pressed = None
-    if keys.two.when_pressed:
-        keys.two.when_pressed = None
+    hw.rgb.stopKey1()
+    hw.rgb.stopKey2()
+    if hw.keys.one.when_pressed:
+        hw.keys.one.when_pressed = None
+    if hw.keys.two.when_pressed:
+        hw.keys.two.when_pressed = None
 
     if last_result is None:
         print("No last result available")
@@ -289,25 +261,24 @@ def toggle_release() -> None:
 def run_diagnostics() -> None:
     """ Diagnostic menu when Red button is held down """
     toggle_main_off()
-    cpu = CPUTemperature()
-    lcd.message = format_lcd_message(
+    hw.lcd.message = format_lcd_message(
         TITLE,
         f"IP:  {get_ip()}",
-        f"CPU: {str(round(cpu.temperature))}{chr(0xDF)}",
+        f"CPU: {str(round(hw.system.cpu_temperature))}{chr(0xDF)}",
         "Off Reset Pipes Back"
     )
-    switchLight.red.on()
-    switchLight.yellow.on()
-    switchLight.green.on()
-    switchLight.blue.on()
+    hw.switch_lights.red.on()
+    hw.switch_lights.yellow.on()
+    hw.switch_lights.green.on()
+    hw.switch_lights.blue.on()
 
-    switch.red.wait_for_release()
+    hw.switches.red.wait_for_release()
 
-    switch.red.when_pressed = shutdown
-    switch.yellow.when_pressed = reboot
-    switch.green.when_pressed = reload_pipes
+    hw.switches.red.when_pressed = shutdown
+    hw.switches.yellow.when_pressed = reboot
+    hw.switches.green.when_pressed = reload_pipes
 
-    switch.blue.wait_for_press()
+    hw.switches.blue.wait_for_press()
 
     # Blue light pressed - reset and drop out of diagnostics mode
     toggle_main_on()
@@ -317,20 +288,20 @@ def run_diagnostics() -> None:
 def key_toggle() -> None:
     """ Menu for toggling key requirement when green button is held down """
     toggle_main_off()
-    lcd.message = format_lcd_message(
+    hw.lcd.message = format_lcd_message(
         TITLE,
         f"Keys enabled: {keys_enabled}",
         "",
         "Toggle          Back"
     )
-    switchLight.red.on()
-    switchLight.blue.on()
+    hw.switch_lights.red.on()
+    hw.switch_lights.blue.on()
 
-    switch.green.wait_for_release()
+    hw.switches.green.wait_for_release()
 
-    switch.red.when_pressed = toggle_keys
+    hw.switches.red.when_pressed = toggle_keys
 
-    switch.blue.wait_for_press()
+    hw.switches.blue.wait_for_press()
 
     # Blue light pressed - reset and drop out of diagnostics mode
     toggle_main_on()
@@ -340,7 +311,7 @@ def key_toggle() -> None:
 def toggle_keys() -> None:
     global keys_enabled
     keys_enabled = not keys_enabled
-    lcd.message = format_lcd_message(
+    hw.lcd.message = format_lcd_message(
         TITLE,
         f"Keys enabled: {keys_enabled}",
         "",
@@ -363,9 +334,9 @@ def get_build_color(build_result: BuildState) -> Tuple[int, int, int]:
 
 def deploy_in_progress(build: BuildState, environment: str) -> None:
     print("Deploy")
-    rgbmatrix.fillButton(Color.WHITE)
-    rgbmatrix.chaseRing(Color.BLUE, 1)
-    lcd.message = format_lcd_message(
+    hw.rgb.fillButton(Color.WHITE)
+    hw.rgb.chaseRing(Color.BLUE, 1)
+    hw.lcd.message = format_lcd_message(
         TITLE,
         f"Build {build.number}",
         f"Deploying to {environment}"
@@ -374,9 +345,9 @@ def deploy_in_progress(build: BuildState, environment: str) -> None:
 
 def deploy_finished(result: QueryResult, build: BuildState, environment: str) -> None:
     print("Finished")
-    rgbmatrix.fillButton(Color.WHITE)
-    rgbmatrix.pulseRing(get_build_color(build))
-    lcd.message = format_lcd_message(
+    hw.rgb.fillButton(Color.WHITE)
+    hw.rgb.pulseRing(get_build_color(build))
+    hw.lcd.message = format_lcd_message(
         TITLE,
         f"Build {build.number}",
         f"Deployment to {environment}",
@@ -399,7 +370,7 @@ def select_project_next() -> None:
 
 
 def select_project_select() -> None:
-    lcd.message = format_lcd_message(
+    hw.lcd.message = format_lcd_message(
         TITLE,
         "Project Selected:",
         DAS_CONFIGS[select_project_index].name,
@@ -410,25 +381,25 @@ def select_project_select() -> None:
 
 
 def select_project_menu() -> None:
-    lcd.message = format_lcd_message(
+    hw.lcd.message = format_lcd_message(
         TITLE,
         "Select a project",
         DAS_CONFIGS[select_project_index].name,
         "<-  -> Select"
     )
-    switchLight.red.on()
-    switchLight.yellow.on()
-    switchLight.green.on()
-    switch.red.when_pressed = select_project_previous
-    switch.yellow.when_pressed = select_project_next
-    switch.green.when_pressed = select_project_select
+    hw.switch_lights.red.on()
+    hw.switch_lights.yellow.on()
+    hw.switch_lights.green.on()
+    hw.switches.red.when_pressed = select_project_previous
+    hw.switches.yellow.when_pressed = select_project_next
+    hw.switches.green.when_pressed = select_project_select
 
 
 def update_display(result: QueryResult) -> None:
     if result is None:
         return
 
-    elif (toggle.dev.value):
+    elif (hw.toggles.dev.value):
         # Dev switch is up
         if (result.deploying_dev and result.build_dev):
             # Dev deployment in progress
@@ -439,7 +410,7 @@ def update_display(result: QueryResult) -> None:
         else:
             pass
 
-    elif (toggle.test.value):
+    elif (hw.toggles.test.value):
         # Test switch is up
         if (result.deploying_tst and result.build_tst):
             # Test deployment in progress
@@ -449,7 +420,7 @@ def update_display(result: QueryResult) -> None:
         else:
             pass
 
-    elif (toggle.stage.value):
+    elif (hw.toggles.stage.value):
         # Stage switch is up
         if (result.deploying_stage and result.build_stage):
             # Stage deployment in progress
@@ -460,7 +431,7 @@ def update_display(result: QueryResult) -> None:
         else:
             pass
 
-    elif (toggle.prod.value):
+    elif (hw.toggles.prod.value):
         # Prod switch is up
         if (result.deploying_prod and result.build_prod):
             # Prod deployment in progress
@@ -471,9 +442,9 @@ def update_display(result: QueryResult) -> None:
         else: pass
 
     else:
-        rgbmatrix.fillButton(Color.GREEN)
-        rgbmatrix.fillRing(Color.OFF)
-        lcd.message = format_lcd_message(
+        hw.rgb.fillButton(Color.GREEN)
+        hw.rgb.fillRing(Color.OFF)
+        hw.lcd.message = format_lcd_message(
             TITLE,
             DAS_CONFIGS[select_project_index].name
         )
@@ -483,56 +454,56 @@ def toggle_main_on() -> None:
     global enable_main
     enable_main = True
     # Attach diagnotic menu to red button when held down
-    switch.red.when_held = run_diagnostics
+    hw.switches.red.when_held = run_diagnostics
     # Attach key toggle menu to green button when held down
-    switch.green.when_held = key_toggle
-    if switch.yellow.when_held:
-        switch.yellow.when_held = None
-    if switch.blue.when_held:
-        switch.blue.when_held = None
+    hw.switches.green.when_held = key_toggle
+    if hw.switches.yellow.when_held:
+        hw.switches.yellow.when_held = None
+    if hw.switches.blue.when_held:
+        hw.switches.blue.when_held = None
 
-    for button in switch:
+    for button in hw.switches:
         if button.when_pressed:
             button.when_pressed = None
-    switchLight.off()
+    hw.switch_lights.off()
 
-    toggle.dev.when_pressed = dev_deploy
-    toggle.test.when_pressed = test_deploy
-    toggle.stage.when_pressed = stage_deploy
-    toggle.prod.when_pressed = prod_deploy
+    hw.toggles.dev.when_pressed = dev_deploy
+    hw.toggles.test.when_pressed = test_deploy
+    hw.toggles.stage.when_pressed = stage_deploy
+    hw.toggles.prod.when_pressed = prod_deploy
 
-    toggle.dev.when_released = toggle_release
-    toggle.test.when_released = toggle_release
-    toggle.stage.when_released = toggle_release
-    toggle.prod.when_released = toggle_release
+    hw.toggles.dev.when_released = toggle_release
+    hw.toggles.test.when_released = toggle_release
+    hw.toggles.stage.when_released = toggle_release
+    hw.toggles.prod.when_released = toggle_release
 
 
 def toggle_main_off() -> None:
     global enable_main
     enable_main = False
-    for button in switch:
+    for button in hw.switches:
         if button.when_pressed:
             button.when_pressed = None
         if button.when_held:
             button.when_held = None
-    switchLight.off()
+    hw.switch_lights.off()
 
-    for tog in toggle:
+    for tog in hw.toggles:
         if tog.when_pressed:
             tog.when_pressed = None
         if tog.when_released:
             tog.when_released = None
 
 
-def main() -> None:
+def app_main() -> None:
 
     # Quick init sequence to show all is well
-    lcd.message = TITLE + "\n\n\n" + get_ip()
-    rgbmatrix.pulseButton(Color.RED, 1)
-    rgbmatrix.unicornRing(25)
-    leds.blink(0.5, 0.5, 0, 0, 2, False)
-    switchLight.blink(1, 1, 0.5, 0.5, 2, False)
-    lcd.message = TITLE
+    hw.lcd.message = TITLE + "\n\n\n" + get_ip()
+    hw.rgb.pulseButton(Color.RED, 1)
+    hw.rgb.unicornRing(25)
+    hw.leds.blink(0.5, 0.5, 0, 0, 2, False)
+    hw.switch_lights.blink(1, 1, 0.5, 0.5, 2, False)
+    hw.lcd.message = TITLE
     if len(DAS_CONFIGS) == 1:
         global pipes
         pipes = DAS_CONFIGS[select_project_index].pipeline_class(DAS_CONFIGS[select_project_index])
@@ -554,10 +525,10 @@ def main() -> None:
             # result = pipes.get_status()
 
             # Set the state of the approval toggle LED's
-            toggleLight.dev.value = last_result.enable_dev
-            toggleLight.test.value = last_result.enable_tst
-            toggleLight.stage.value = last_result.enable_stage
-            toggleLight.prod.value = last_result.enable_prod
+            hw.toggle_lights.dev.value = last_result.enable_dev
+            hw.toggle_lights.test.value = last_result.enable_tst
+            hw.toggle_lights.stage.value = last_result.enable_stage
+            hw.toggle_lights.prod.value = last_result.enable_prod
 
             # update_display(last_result)
             # sleep(1)
@@ -571,6 +542,73 @@ def main() -> None:
                 sleep(1)
         else:
             sleep(1)
+
+
+def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
+    parser = argparse.ArgumentParser(description="Das Deployer")
+    parser.add_argument(
+        "--interface", choices=INTERFACES, default="pi",
+        help="hardware to drive: 'pi' for the real panel (default), 'tk' for the desktop simulator")
+    settings = parser.add_mutually_exclusive_group()
+    settings.add_argument(
+        "--settings", default="local_settings", metavar="MODULE",
+        help="module providing DAS_CONFIGS (default: local_settings)")
+    settings.add_argument(
+        "--mock-pipelines", action="store_true",
+        help="use the simulated CI backend (simulator.sim_settings) instead of real pipelines; "
+             "works with either interface")
+    parser.add_argument(
+        "--keys-disabled", action="store_true",
+        help="start with the key-turn step disabled")
+
+    mock = parser.add_argument_group(
+        "mock pipeline options", "starting state of the simulated CI backend (need --mock-pipelines)")
+    mock.add_argument(
+        "--mock-outcome", choices=("succeeded", "failed", "canceled", "partial"),
+        help="result of builds when they finish (default: succeeded)")
+    mock.add_argument(
+        "--mock-build-seconds", type=int, metavar="SECONDS",
+        help="how long builds take (default: 8)")
+    mock.add_argument(
+        "--mock-disable", action="append", default=[], choices=("dev", "test", "stage", "prod"),
+        metavar="ENV", help="start with an environment unavailable (dev, test, stage or prod); repeatable")
+
+    args = parser.parse_args(argv)
+    if not args.mock_pipelines and (
+            args.mock_outcome or args.mock_build_seconds is not None or args.mock_disable):
+        parser.error("the --mock-* options require --mock-pipelines")
+    return args
+
+
+def setup_mock_pipelines(args: argparse.Namespace) -> None:
+    """Seed the simulated CI backend from the flags and, without a GUI, start the console."""
+    from simulator.backend import BACKEND
+    BACKEND.configure(
+        outcome=args.mock_outcome,
+        build_seconds=args.mock_build_seconds,
+        disabled=args.mock_disable,
+    )
+    if args.interface != "tk":
+        # The tk window has its own controls; elsewhere use the terminal
+        from simulator.console import start_console
+        if not start_console():
+            print(f"[mock] stdin is not a terminal; mock backend fixed at: {BACKEND.describe()}")
+
+
+def main(argv: Optional[List[str]] = None) -> None:
+    args = parse_args(argv)
+    global hw, DAS_CONFIGS, keys_enabled
+
+    settings_module = "simulator.sim_settings" if args.mock_pipelines else args.settings
+    DAS_CONFIGS = importlib.import_module(settings_module).DAS_CONFIGS
+    if args.keys_disabled:
+        keys_enabled = False
+
+    if args.mock_pipelines:
+        setup_mock_pipelines(args)
+
+    hw = create_hardware(args.interface, mock_pipelines=args.mock_pipelines)
+    hw.run(app_main)
 
 
 if __name__ == '__main__':

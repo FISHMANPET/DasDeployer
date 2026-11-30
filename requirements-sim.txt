@@ -1,0 +1,3 @@
+# Dependencies for running Das Deployer with the desktop simulator
+# (dasdeployer.py --interface tk). tkinter ships with python.org and uv-managed Pythons.
+PyGithub==2.3.0

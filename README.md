@@ -60,6 +60,72 @@ The following lists the GPIO port assignments for the Raspberry Pi.
 | IO19  | Prod Toggle LED|
 | IO22  | Prod Toggle Switch |
 
+## Hardware interface and the desktop simulator
+`dasdeployer.py` never touches devices directly. It talks to the interface in
+`dasdeployer/hardware/base.py` (`DasHardware`: LEDs, buttons, LCD, RGB matrix, keypad and system), which has two implementations:
+
+| `--interface` | Implementation | Notes |
+| ------------- | -------------- | ----- |
+| `pi` (default) | `hardware/pi.py` | Real panel: gpiozero, the HD44780 LCD, NeoPixels and the Arduino keypad |
+| `tk` | `hardware/tk_hardware.py` + `tk_gui.py` | tkinter window that simulates the panel. Pure Python, no Pi libraries |
+
+The tk mock only implements what Das Deployer currently uses. Anything else raises `NotImplementedError`.
+
+Running with no arguments behaves exactly as before, so the systemd service and `run.sh` don't change.
+
+### Running the simulator with uv
+Install uv (`winget install --id=astral-sh.uv -e`) and a Python (`uv python install 3.12`), then from the repo root run:
+
+```
+uv run --python 3.12 --with-requirements requirements-sim.txt dasdeployer\dasdeployer.py --interface tk --mock-pipelines
+```
+
+Or keep a persistent venv, which VS Code can also use:
+
+```
+uv venv --python 3.12
+uv pip install -r requirements-sim.txt
+uv run dasdeployer\dasdeployer.py --interface tk --mock-pipelines
+```
+
+Options:
+- `--mock-pipelines` uses the simulated CI backend (`dasdeployer/simulator/sim_settings.py`, two sample projects).
+  From the window you can enable or disable environments, pick the next build result and set the build duration.
+- `--settings MODULE` picks the settings module, which defaults to `local_settings`. Leave out `--mock-pipelines` to use your real pipelines.
+- `--keys-disabled` skips the key-turn step.
+
+In the diagnostics menu (hold Red), **Off** closes the simulator. **Reset** closes it and starts a fresh one with the same arguments, the way the Pi comes back up after a reboot.
+
+### Mock pipelines on the real panel
+`--mock-pipelines` also works with the real hardware, so you can try out the panel on the Pi without touching real pipelines:
+
+```
+sudo GPIOZERO_PIN_FACTORY=rpigpio ~pi/DasDeployer/.venv/bin/python ~pi/DasDeployer/dasdeployer/dasdeployer.py --mock-pipelines
+```
+
+There's no window on the Pi, so you set the mock backend's starting state with flags. These work with `--interface tk` too:
+
+| Flag | Effect |
+| ---- | ------ |
+| `--mock-outcome succeeded\|failed\|canceled\|partial` | Result of builds when they finish (default `succeeded`) |
+| `--mock-build-seconds N` | How long builds take (default 8) |
+| `--mock-disable ENV` | Start with `dev`, `test`, `stage` or `prod` unavailable. Can be repeated |
+
+When it runs in an interactive terminal (for example over SSH), a console also accepts commands while it runs:
+`status`, `enable <env>|all`, `disable <env>|all`, `outcome <result>`, `duration <seconds>` and `help`.
+Under the systemd service stdin isn't a terminal, so only the flags apply.
+
+Controls (mouse or keyboard):
+
+| Input | Mouse | Keyboard |
+| ----- | ----- | -------- |
+| Red / Yellow / Green / Blue buttons | click and hold (5 s hold opens the menus) | `R` `Y` `G` `B` (held) |
+| Dev / Test / Stage / Prod toggles | click to flip | `D` `T` `S` `P` |
+| Key 1 / Key 2 | click and hold | `1` `2` (press both together) |
+| Big button | click | `Space` |
+
+When an environment has prompted parameters, a dialog pops up in place of the Arduino keypad.
+
 ## Hardware Build
 TODO
 

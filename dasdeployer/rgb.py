@@ -20,15 +20,14 @@ inside the button.
 
 """
 
-import neopixel
-import board
 import threading
 from enum import Enum
+
+from hardware.base import RgbMatrix
 
 __version__ = "0.0.0-auto.0"
 __repo__ = "https://github.com/martinwoodward/DasDeployer.git"
 
-_PIXEL_PIN = board.D21  # NeoPixels must be connected to 10, 12, 18 or 21 to work.
 _RING_PIXELS = 32
 _BUTTON_PIXELS = 8
 _KEY_PIXELS = 16
@@ -41,8 +40,6 @@ _RING_RANGE = slice(_RING_START, _RING_END)
 _BUTTON_RANGE = slice(_BUTTON_START, _BUTTON_END)
 _KEY1_RANGE = slice(_KEY1_START, _KEY1_END)
 _KEY2_RANGE = slice(_KEY2_START, _KEY2_END)
-
-_ORDER = neopixel.GRB  # The ones I purchased have red and green reversed
 
 
 class Color:
@@ -63,21 +60,31 @@ class AnimationType(Enum):
     FILL = 5
 
 
-class RGBButton():
-    def __init__(self, brightness=1, ring_brightness=0.2, fps=32) -> None:
+class RGBButton(RgbMatrix):
+    def __init__(self, brightness=1, ring_brightness=0.2, fps=32, pixels=None) -> None:
+        """
+        pixels: an object with the NeoPixel buffer interface (slice get/set,
+        fill, show) holding NUM_PIXELS pixels. Defaults to the real NeoPixel
+        strip; the simulator passes an in-memory buffer.
+        """
         assert 0 <= brightness <= 1
         assert 0 <= ring_brightness <= 1
         assert fps > 0
         self.brightness = brightness
         self.ring_brightness = ring_brightness
         self.delay = 1 / fps
-        self.pixels = neopixel.NeoPixel(
-            _PIXEL_PIN,
-            _NUM_PIXELS,
-            brightness=self.brightness,
-            auto_write=False,
-            pixel_order=_ORDER
-        )
+        if pixels is None:
+            # Pi-only libraries, imported here so this module loads anywhere
+            import board
+            import neopixel
+            pixels = neopixel.NeoPixel(
+                board.D21,  # NeoPixels must be connected to 10, 12, 18 or 21 to work.
+                _NUM_PIXELS,
+                brightness=self.brightness,
+                auto_write=False,
+                pixel_order=neopixel.GRB  # The ones I purchased have red and green reversed
+            )
+        self.pixels = pixels
         self._animate_thread = None
 
     def off(self):
