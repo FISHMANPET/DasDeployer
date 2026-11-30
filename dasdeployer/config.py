@@ -6,7 +6,8 @@ definitions live here so they can be committed and shared. Settings modules
 should import from this module rather than defining their own copies.
 """
 from dataclasses import dataclass
-from typing import Optional, Dict, List
+
+# from typing import Optional, Dict, List
 
 
 @dataclass
@@ -29,9 +30,9 @@ class PromptedParameter:
 @dataclass
 class Environment:
     name: str
-    prompted_parms: List[PromptedParameter]
-    fixed_parms: List[Paramater]
-    branch: Optional[str]
+    prompted_parms: list[PromptedParameter]
+    fixed_parms: list[Paramater]
+    branch: str | None
 
 
 @dataclass
@@ -39,9 +40,9 @@ class DasDeployerConfig:
     name: str
     github_repo: str
     github_pat: str
-    github_url: Optional[str]
+    github_url: str | None
     pipeline_class: type
-    environments: Dict[str, Optional[Environment]]
+    environments: dict[str, Environment | None]
 
 
 @dataclass
@@ -58,7 +59,7 @@ class CircleCIConfig(DasDeployerConfig):
     circle_pat: str
     circle_project: str
     # circle_workflows: Dict[str, Optional[str]]
-    circle_url: Optional[str]
+    circle_url: str | None
 
 
 @dataclass(kw_only=True)

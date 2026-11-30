@@ -3,18 +3,20 @@
 # from azure.devops.released.build import Build, BuildClient, BuildDefinition
 from __future__ import annotations
 
+import threading
 from dataclasses import dataclass
 from enum import Enum
-import threading
 from typing import TYPE_CHECKING, Any
-from github import Github, Auth
+
+from github import Auth, Github
+
 # from operator import attrgetter
 
 if TYPE_CHECKING:
-    from config import DasDeployerConfig
-    from pycircleci.api import Api
     from azure.devops.connection import Connection
+    from config import DasDeployerConfig
     from github.Repository import Repository
+    from pycircleci.api import Api
 
 
 class QueryResultStatus(str, Enum):
@@ -81,8 +83,8 @@ class QueryResult:
     def reset(self) -> None:
         super().__setattr__('changed', False)
 
-class Pipelines():
-    _poll_thread: "PollStatusThread" | None
+class Pipelines:
+    _poll_thread: PollStatusThread | None
     config: DasDeployerConfig
     github_conn: Github
     last_result: QueryResult
@@ -175,7 +177,7 @@ class PollStatusThread(threading.Thread):
         last_result: QueryResult,
         interval: int = 10
     ):
-        super(PollStatusThread, self).__init__()
+        super().__init__()
         self.daemon = True
         self.stoprequest = threading.Event()
         # self.pipelines = pipelines
@@ -198,18 +200,18 @@ class PollStatusThread(threading.Thread):
 
     def start(self) -> None:
         self.stoprequest.clear()
-        super(PollStatusThread, self).start()
+        super().start()
 
     def stop(self, timeout: float | None = 10) -> None:
         self.stoprequest.set()
         self.join(timeout)
 
     def join(self, timeout: float | None = 10) -> None:
-        super(PollStatusThread, self).join(timeout)
+        super().join(timeout)
         if self.is_alive():
             assert timeout is not None
             raise RuntimeError(
-                "PollStatusThread failed to die within %d seconds" % timeout)
+                f"PollStatusThread failed to die within {timeout} seconds")
 
     def run(self) -> None:
         raise NotImplementedError

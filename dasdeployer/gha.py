@@ -233,7 +233,7 @@ class GhaPollStatusThread(PollStatusThread):
                             state.result = QueryResultStatus.CANCELED.value
                         else:
                             # action_required, neutral, skipped, stale
-                            return None
+                            return
                     else:
                         # queued, in_progress, waiting, requested, pending
                         deploying = True

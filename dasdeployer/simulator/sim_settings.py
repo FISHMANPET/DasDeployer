@@ -5,8 +5,13 @@ the real config classes in config.py.
 """
 from string import ascii_lowercase  # noqa: F401  (used by the commented example)
 
-from config import DasDeployerConfig, Environment, Paramater
-from config import PromptedParameter  # noqa: F401  (used by the commented example)
+from config import (
+    DasDeployerConfig,
+    Environment,
+    Paramater,
+    PromptedParameter,  # noqa: F401  (used by the commented example)
+)
+
 from simulator.mock_pipelines import MockPipelines
 
 
