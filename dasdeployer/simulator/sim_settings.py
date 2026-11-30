@@ -1,62 +1,63 @@
-# mypy: ignore-errors
 """
 Stand-in for local_settings.py when running the simulator without
---real-settings. Provides the same names dasdeployer.py imports.
+--real-settings. Provides the same names dasdeployer.py imports, built from
+the real config classes in config.py.
 """
-from dataclasses import dataclass, field
-from typing import Dict, List, Optional
+from string import ascii_lowercase  # noqa: F401  (used by the commented example)
 
+from config import DasDeployerConfig, Environment, Paramater
+from config import PromptedParameter  # noqa: F401  (used by the commented example)
 from simulator.mock_pipelines import MockPipelines
 
 
-@dataclass
-class PromptedParameter:
-    paramater_name: str  # (sic) matches the attribute name dasdeployer.py reads
-    allowed_chars: str
+def sim_env(name: str, branch: str, **kwargs) -> Environment:
+    """Environment with empty parameter lists unless given."""
+    return Environment(
+        name=name,
+        branch=branch,
+        prompted_parms=kwargs.get("prompted_parms", []),
+        fixed_parms=kwargs.get("fixed_parms", []),
+    )
 
 
-@dataclass
-class FixedParameter:
-    name: str
-    value: str
+def sim_config(name: str, environments: "dict[str, Environment | None]") -> DasDeployerConfig:
+    """Config wired to MockPipelines; the GitHub fields are never used."""
+    return DasDeployerConfig(
+        name=name,
+        github_repo="sim/sim",
+        github_pat="",
+        github_url=None,
+        pipeline_class=MockPipelines,
+        environments=environments,
+    )
 
 
-@dataclass
-class SimEnvironment:
-    branch: str
-    prompted_parms: List[PromptedParameter] = field(default_factory=list)
-    fixed_parms: List[FixedParameter] = field(default_factory=list)
-
-
-@dataclass
-class SimConfig:
-    name: str
-    environments: Dict[str, Optional[SimEnvironment]]
-    pipeline_class: type = MockPipelines
-
-
-ALPHA = SimConfig(
-    name="Sim Project Alpha",
-    environments={
-        "Dev": SimEnvironment(
-            branch="dev/feature-x",
-            # prompted_parms=[PromptedParameter("built_for", "abcdefghijklmnopqrstuvwxyz_")],
-            prompted_parms=[],
-            fixed_parms=[FixedParameter("source", "dasdeployer-sim")],
+ALPHA = sim_config(
+    "Sim Project Alpha",
+    {
+        "Dev": sim_env(
+            "dev",
+            "dev/feature-x",
+            # prompted_parms=[PromptedParameter(
+            #     allowed_chars=ascii_lowercase,
+            #     display_name="Built For",
+            #     paramater_name="built_for",
+            # )],
+            fixed_parms=[Paramater(name="source", value="dasdeployer-sim")],
         ),
-        "Test": SimEnvironment(branch="tst/release-1"),
-        "Stage": SimEnvironment(branch="main"),
-        "Prod": SimEnvironment(branch="main"),
+        "Test": sim_env("test", "tst/release-1"),
+        "Stage": sim_env("stage", "main"),
+        "Prod": sim_env("prod", "main"),
     },
 )
 
-BETA = SimConfig(
-    name="Sim Project Beta",
-    environments={
-        "Dev": SimEnvironment(branch="dev/beta"),
+BETA = sim_config(
+    "Sim Project Beta",
+    {
+        "Dev": sim_env("dev", "dev/beta"),
         "Test": None,  # no Test environment for this project
-        "Stage": SimEnvironment(branch="main"),
-        "Prod": SimEnvironment(branch="main"),
+        "Stage": sim_env("stage", "main"),
+        "Prod": sim_env("prod", "main"),
     },
 )
 

@@ -1,76 +1,144 @@
-from dataclasses import dataclass
+from string import ascii_lowercase
+
+from config import (  # noqa: F401
+    Paramater, PromptedParameter, Environment, DasDeployerConfig,
+    ADOConfig, CircleCIConfig, GHAConfig,
+)
+from ado import AdoPipelines  # noqa: F401
+from circleci import CircleCI  # noqa: F401
+from gha import GhaWorkflows
 
 # DasDeployer supports multiple configurations.
-# Each config must be in a DasDeployerConfig object,
-# And must then be added to the DAS_CONFIGS list at the end of the file.
+# Each config is an ADOConfig, CircleCIConfig or GHAConfig object
+# (the classes are defined in config.py), and must then be added to the
+# DAS_CONFIGS list at the end of the file.
 # If multiple configs are present, DasDeployer will prompt you to select one
-# upon startup, otherwise if there is only one it will select that
+# upon startup, otherwise if there is only one it will select that.
 # Update these settings, and copy to local_settings.py
+# (local_settings.py is gitignored, so your PATs stay out of git).
+#
+# Every config has an `environments` dictionary keyed by
+# 'Dev', 'Test', 'Stage' and 'Prod' (these keys must not change).
+# Set an environment to None to disable its switch, or to an Environment:
+#
+#   Environment(
+#       name=...,            # Name of the environment
+#       branch=...,          # Branch to deploy from
+#       prompted_parms=[],   # Values typed in on the keypad before deploying
+#       fixed_parms=[],      # Values always sent with the deployment
+#   )
+#
+#   PromptedParameter(
+#       allowed_chars=ascii_lowercase,  # Characters the keypad will accept
+#       display_name="Built For",       # Shown on screen while prompting
+#       paramater_name="builtFor",      # Name of the pipeline input
+#   )
+#
+#   Paramater(name='run-migration', value='true')
 
 
-@dataclass
-class DasDeployerConfig:
-    name: str
-    ado_org_url: str
-    ado_pat: str
-    ado_project: str
-    ado_pipeline_ids: "dict[str, int]"
-    github_pat: str
-    github_repo: str
-    github_url: str = 'https://api.github.com'
-
-
-DEMO_CONFIG = DasDeployerConfig(
+# GitHub Actions: each environment triggers a workflow_dispatch
+GHA_DEMO_CONFIG = GHAConfig(
 
     # The Name of the project, to be displayed on screen
     # (so keep it to 20 characters or less)
-    name="Das Deployer Demo 1",
-
-    # The Azure DevOps Organization to connect to
-    ado_org_url='https://dev.azure.com/azuredevopsexamples',
-
-    # The Azure DevOps PAT for a user that has permission to approve releases
-    ado_pat='---INSERT-YOUR-ADO-PAT-HERE-----',
-
-    # The Azure DevOps project where the build and release definitions live
-    ado_project='website',
-
-    # The build definition IDs for each pipeline
-    # The keys in this dictionary must remain unchanged, only the IDs can change
-    ado_pipeline_ids={'Dev': 1, 'Test': 2, 'Stage': 3, 'Prod': 4},
-
-    # The GitHub PAT for a user that has permission to read branches from the repo
-    github_pat='---INSERT-YOUR-GH-PAT-HERE-----',
+    name='GHA Demo',
 
     # The GitHub repo you are deploying code from
     # Will be in form of 'user/repo' or 'org/repo'
     github_repo='das/deployer',
 
+    # The GitHub PAT for a user that has permission to read branches
+    # and run workflows in the repo
+    github_pat='---INSERT-YOUR-GH-PAT-HERE-----',
+
     # The GitHub server to connect to
-    # This will to default to the public GitHub API endpoint,
-    # so you only need to set it if you're connecting
+    # Set it to None to use the public GitHub API endpoint,
+    # you only need to set it if you're connecting
     # to a GitHub Enterprise Server instance
-    # github_url='https://api.github.com',
+    github_url=None,
+
+    # The workflow (file name or ID) to dispatch for each environment
+    gha_workflows={'Dev': 'deploy.yml', 'Test': 'deploy.yml', 'Stage': None, 'Prod': 'deploy.yml'},
+
+    environments={
+        'Dev': Environment(
+            name='dev1',
+            branch='main',
+            prompted_parms=[],
+            fixed_parms=[
+                Paramater(name='environment', value='dev1'),
+            ],
+        ),
+        'Test': Environment(
+            name='test1',
+            branch='main',
+            prompted_parms=[
+                PromptedParameter(
+                    allowed_chars=ascii_lowercase,
+                    display_name="Built For",
+                    paramater_name="builtFor",
+                ),
+            ],
+            fixed_parms=[
+                Paramater(name='environment', value='test1'),
+            ],
+        ),
+        'Stage': None,
+        'Prod': Environment(
+            name='prod',
+            branch='main',
+            prompted_parms=[],
+            fixed_parms=[
+                Paramater(name='environment', value='prod'),
+                Paramater(name='run-migration', value='true'),
+            ],
+        ),
+    },
+
+    pipeline_class=GhaWorkflows,
 )
 
-DAS_CONFIGS = [DEMO_CONFIG]
+DAS_CONFIGS = [GHA_DEMO_CONFIG]
 
-# Below is a commented out example of a second config,
+
+# Below are commented out examples for the other CI systems,
 # and how to update the DAS_CONFIGS list.
-# Each Config is completely independent, so you can change
-# any or all values neccessary for the additional project
-# This example only changes the name of the config,
-#
+# Each Config is completely independent, so you can mix
+# config types and change any values necessary for each project.
 
-# DEMO_CONFIG2 = DasDeployerConfig(
-#     name="Das Deployer Demo 2",
+# CircleCI: each environment triggers a pipeline, with the
+# environment's parameters passed as pipeline parameters
+# CIRCLE_DEMO_CONFIG = CircleCIConfig(
+#     name='CircleCI Demo',
+#     github_repo='das/deployer',
+#     github_pat='---INSERT-YOUR-GH-PAT-HERE-----',
+#     github_url=None,
+#     circle_org='das',
+#     circle_project='deployer',
+#     circle_pat='---INSERT-YOUR-CIRCLECI-PAT-HERE-----',
+#     # The CircleCI server to connect to, or None for circleci.com
+#     circle_url=None,
+#     environments={
+#         'Dev': None,
+#         'Test': None,
+#         'Stage': Environment(name='stage', branch='main', prompted_parms=[], fixed_parms=[]),
+#         'Prod': Environment(name='prod', branch='main', prompted_parms=[], fixed_parms=[]),
+#     },
+#     pipeline_class=CircleCI,
+# )
+
+# Azure DevOps: each environment queues a build definition
+# ADO_DEMO_CONFIG = ADOConfig(
+#     name='ADO Demo',
 #     ado_org_url='https://dev.azure.com/azuredevopsexamples',
 #     ado_pat='---INSERT-YOUR-ADO-PAT-HERE-----',
 #     ado_project='website',
-#     ado_pipeline_ids={'Dev': 1, 'Test': 2, 'Stage': 3, 'Prod': 4},
-#     github_pat='---INSERT-YOUR-GH-PAT-HERE-----',
 #     github_repo='das/deployer',
-#     # github_url='https://api.github.com',
+#     github_pat='---INSERT-YOUR-GH-PAT-HERE-----',
+#     github_url=None,
+#     environments={...},
+#     pipeline_class=AdoPipelines,
 # )
 
-# DAS_CONFIGS = [DEMO_CONFIG, DEMO_CONFIG2]
+# DAS_CONFIGS = [GHA_DEMO_CONFIG, CIRCLE_DEMO_CONFIG, ADO_DEMO_CONFIG]

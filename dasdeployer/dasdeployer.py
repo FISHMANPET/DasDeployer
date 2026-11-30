@@ -4,14 +4,13 @@ from __future__ import annotations
 
 import argparse
 import importlib
-from time import sleep, time
-from hardware import INTERFACES, create_hardware
-from rgb import Color
-from pipelines import Pipelines, QueryResult, QueryResultStatus, BuildState
-
-from typing import TYPE_CHECKING, Any, cast, Optional, Tuple, Dict, List
-
 import socket
+from time import sleep, time
+from typing import TYPE_CHECKING, Any, cast
+
+from hardware import INTERFACES, create_hardware
+from pipelines import BuildState, Pipelines, QueryResult, QueryResultStatus
+from rgb import Color
 
 if TYPE_CHECKING:
     from hardware.base import DasHardware
@@ -23,7 +22,7 @@ TITLE = ">>> Das Deployer <<<"
 
 # Set up in main() from the command line arguments
 hw: DasHardware
-DAS_CONFIGS: List[Any] = []
+DAS_CONFIGS: list[Any] = []
 
 key_one_time = 0.0
 key_two_time = 0.0
@@ -33,9 +32,9 @@ last_result = QueryResult()
 keys_enabled = True
 enable_main = True
 select_project_index = 0
-pipes: Optional[Pipelines] = None
+pipes: Pipelines | None = None
 
-params: Dict[str, str] = {}
+params: dict[str, str] = {}
 
 
 def turn_one() -> None:
@@ -74,7 +73,7 @@ def get_ip() -> str:
         # doesn't even have to be reachable
         s.connect(('10.255.255.255', 1))
         IP = cast(str, s.getsockname()[0])
-    except Exception:
+    except Exception:  # noqa: BLE001
         IP = '127.0.0.1'
     finally:
         s.close()
@@ -113,7 +112,7 @@ def reload_pipes() -> None:
     hw.lcd.message = format_lcd_message(
         TITLE,
         f"IP:  {get_ip()}",
-        f"CPU: {str(round(hw.system.cpu_temperature))}{chr(0xDF)}",
+        f"CPU: {round(hw.system.cpu_temperature)!s}{chr(0xDF)}",
         "Off Reset Pipes Back"
     )
 
@@ -264,7 +263,7 @@ def run_diagnostics() -> None:
     hw.lcd.message = format_lcd_message(
         TITLE,
         f"IP:  {get_ip()}",
-        f"CPU: {str(round(hw.system.cpu_temperature))}{chr(0xDF)}",
+        f"CPU: {round(hw.system.cpu_temperature)!s}{chr(0xDF)}",
         "Off Reset Pipes Back"
     )
     hw.switch_lights.red.on()
@@ -319,7 +318,7 @@ def toggle_keys() -> None:
     )
 
 
-def get_build_color(build_result: BuildState) -> Tuple[int, int, int]:
+def get_build_color(build_result: BuildState) -> tuple[int, int, int]:
     if build_result:
         if (build_result.result == QueryResultStatus.SUCCEEDED):
             return Color.GREEN
@@ -544,7 +543,7 @@ def app_main() -> None:
             sleep(1)
 
 
-def parse_args(argv: Optional[List[str]] = None) -> argparse.Namespace:
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Das Deployer")
     parser.add_argument(
         "--interface", choices=INTERFACES, default="pi",
@@ -595,7 +594,7 @@ def setup_mock_pipelines(args: argparse.Namespace) -> None:
             print(f"[mock] stdin is not a terminal; mock backend fixed at: {BACKEND.describe()}")
 
 
-def main(argv: Optional[List[str]] = None) -> None:
+def main(argv: list[str] | None = None) -> None:
     args = parse_args(argv)
     global hw, DAS_CONFIGS, keys_enabled
 

@@ -11,7 +11,7 @@ from github import Github, Auth
 # from operator import attrgetter
 
 if TYPE_CHECKING:
-    from local_settings import DasDeployerConfig
+    from config import DasDeployerConfig
     from pycircleci.api import Api
     from azure.devops.connection import Connection
     from github.Repository import Repository

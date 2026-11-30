@@ -4,16 +4,25 @@
 # from azure.devops.released.build import Build, BuildClient, BuildDefinition
 
 # import threading
-from github import Github
-from github.Repository import Repository
+import time
+
 # from operator import attrgetter
 from dataclasses import dataclass
+from datetime import date
 from typing import TYPE_CHECKING, cast
+
+from github import Github
+from github.Repository import Repository
+
 # from dasdeployer.local_settings import DasDeployerConfig
 # from dasdeployer.pipelines import QueryResult
-from pipelines import PollStatusThread, Pipelines, BuildState, QueryResultStatus, QueryResult
-import time
-from datetime import date
+from pipelines import (
+    BuildState,
+    Pipelines,
+    PollStatusThread,
+    QueryResult,
+    QueryResultStatus,
+)
 
 now = 0.0
 
