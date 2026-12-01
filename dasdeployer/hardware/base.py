@@ -13,11 +13,11 @@ not Das Deployer currently uses it.
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import Callable, Iterator, Optional, Tuple, Union
+from typing import Callable, Iterator, Optional, Tuple, Union, Generic, TypeVar
 
 Callback = Optional[Callable[[], None]]
 RGB = Tuple[int, int, int]
-
+M = TypeVar("M", bound="Led | LedBoard")
 
 class Led(ABC):
     """A single (optionally PWM-dimmable) LED. Mirrors gpiozero LED / PWMLED."""
@@ -70,18 +70,18 @@ class Led(ABC):
     def close(self) -> None: ...
 
 
-class LedBoard(ABC):
+class LedBoard(ABC, Generic[M]):
     """A named collection of LEDs (or nested boards). Mirrors gpiozero LEDBoard."""
 
     @abstractmethod
-    def __getattr__(self, name: str) -> Led:
+    def __getattr__(self, name: str) -> M:
         """Member LED by name, e.g. ``board.red``."""
 
     @abstractmethod
-    def __getitem__(self, key: Union[int, str]) -> Union[Led, LedBoard]: ...
+    def __getitem__(self, key: Union[int, str]) -> M: ...
 
     @abstractmethod
-    def __iter__(self) -> Iterator[Union[Led, LedBoard]]: ...
+    def __iter__(self) -> Iterator[M]: ...
 
     @abstractmethod
     def __len__(self) -> int: ...
@@ -387,12 +387,12 @@ class System(ABC):
 class DasHardware(ABC):
     """Everything on the Das Deployer panel."""
 
-    switch_lights: LedBoard   # red, yellow, green, blue (PWM)
+    switch_lights: LedBoard[Led]   # red, yellow, green, blue (PWM)
     switches: ButtonBoard     # red, yellow, green, blue
-    toggle_lights: LedBoard   # dev, test, stage, prod
+    toggle_lights: LedBoard[Led]   # dev, test, stage, prod
     toggles: ButtonBoard      # dev, test, stage, prod (latching)
     keys: ButtonBoard         # one, two
-    leds: LedBoard            # switch_lights + toggle_lights
+    leds: LedBoard[LedBoard[Led]]            # switch_lights + toggle_lights
     big_button: Button
     lcd: Lcd
     rgb: RgbMatrix

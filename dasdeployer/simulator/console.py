@@ -7,11 +7,13 @@ when stdin is an interactive terminal, so it stays out of the way under systemd.
 import sys
 import threading
 
-from simulator.backend import BACKEND, ENV_NAMES, OUTCOME_NAMES
+from envs import ENV_ATTRS, to_env_key
+
+from simulator.backend import BACKEND, OUTCOME_NAMES
 
 HELP = f"""[mock console] commands:
   status                       show the mock backend state
-  enable  <env>|all            make an environment deployable ({', '.join(ENV_NAMES)})
+  enable  <env>|all            make an environment deployable ({', '.join(ENV_ATTRS)})
   disable <env>|all            make an environment unavailable
   outcome <result>             result of the next build to finish ({', '.join(OUTCOME_NAMES)})
   duration <seconds>           how long new builds take
@@ -30,11 +32,11 @@ def handle_command(line):
     if command == "status":
         return f"[mock console] {BACKEND.describe()}"
     if command in ("enable", "disable") and len(args) == 1:
-        names = list(ENV_NAMES) if args[0] == "all" else args
-        if not all(name in ENV_NAMES for name in names):
-            return f"[mock console] unknown environment {args[0]!r}; use {', '.join(ENV_NAMES)} or all"
+        names = list(ENV_ATTRS) if args[0] == "all" else args
+        if not all(name in ENV_ATTRS for name in names):
+            return f"[mock console] unknown environment {args[0]!r}; use {', '.join(ENV_ATTRS)} or all"
         for name in names:
-            BACKEND.set_enabled(ENV_NAMES[name], command == "enable")
+            BACKEND.set_enabled(to_env_key(name), command == "enable")
         return f"[mock console] {BACKEND.describe()}"
     if command == "outcome" and len(args) == 1:
         if args[0] not in OUTCOME_NAMES:

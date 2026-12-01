@@ -9,9 +9,12 @@ import time
 # from operator import attrgetter
 from dataclasses import dataclass
 from datetime import date
-from typing import TYPE_CHECKING, cast
+from typing import cast
 
-from github import Github
+from config import GHAConfig
+from envs import EnvKey
+
+# from github import Github
 from github.Repository import Repository
 
 # from dasdeployer.local_settings import DasDeployerConfig
@@ -20,14 +23,11 @@ from pipelines import (
     BuildState,
     Pipelines,
     PollStatusThread,
-    QueryResult,
+    # QueryResult,
     QueryResultStatus,
 )
 
 now = 0.0
-
-if TYPE_CHECKING:
-    from local_settings import GHAConfig
 
 
 # class QueryResultStatus():
@@ -62,17 +62,13 @@ class GhaBuildState(BuildState):
     run_id: int
 
 
-class GhaWorkflows(Pipelines):
-    config: "GHAConfig"
-    connection: Repository
-    def __init__(
-        self,
-        config: "GHAConfig"
+class GhaWorkflows(Pipelines[GHAConfig, Repository]):
+    def _create_connection(self) -> Repository:
+        return self.github_conn.get_repo(self.config.github_repo)
 
-    ):
-        # self._poll_thread = None
-        # self.config = config
-        super().__init__(config=config, poll_thread_class=GhaPollStatusThread, connection=None)
+    def _create_poll_thread(self) -> "GhaPollStatusThread":
+        return GhaPollStatusThread(self.config, self.github_conn,
+                                   self.connection, self.last_result)
 
     # def get_status(self):
     #     if self._poll_thread is None:
@@ -83,8 +79,16 @@ class GhaWorkflows(Pipelines):
     #         self._poll_thread.start()
     #     return self._poll_thread._last_result
 
-    def approve(self, approve_env, params: dict[str, str]) -> str | None:
+    # @property
+    # def config(self) -> Gh:
+    #     return self._config
+
+    def approve(self, approve_env: EnvKey, params: dict[str, str]) -> GhaBuildState | None:
         print("Approve env:" + approve_env)
+        env = self.get_status().get_env(approve_env)
+        # if env is None:
+        #     return None
+        source_branch = env.branch
         # Get Release Client
         # connection = Connection(
         #     base_url=self.config.ado_org_url,
@@ -97,16 +101,16 @@ class GhaWorkflows(Pipelines):
         #     self.config.ado_pipeline_ids[approve_env]
         # )
 
-        if approve_env == 'Dev':
-            source_branch = self.get_status().branch_dev
-        elif approve_env == 'Test':
-            source_branch = self.get_status().branch_tst
-        elif approve_env == 'Stage':
-            source_branch = self.get_status().branch_stage
-        elif approve_env == 'Prod':
-            source_branch = self.get_status().branch_prod
-        else:
-            return None
+        # if approve_env == 'Dev':
+        #     source_branch = self.get_status().branch_dev
+        # elif approve_env == 'Test':
+        #     source_branch = self.get_status().branch_tst
+        # elif approve_env == 'Stage':
+        #     source_branch = self.get_status().branch_stage
+        # elif approve_env == 'Prod':
+        #     source_branch = self.get_status().branch_prod
+        # else:
+        #     return None
 
         # print('about to get id')
         print(self.config.gha_workflows)
@@ -148,32 +152,14 @@ class GhaWorkflows(Pipelines):
         state = GhaBuildState(
             number=new_run.run_number,
             run_id=new_run.id,
-            result=QueryResultStatus.RUNNING,
+            result=QueryResultStatus.RUNNING.value,
         )
-        if approve_env == 'Dev':
-            self.last_result.build_dev = state
-        elif approve_env == 'Test':
-            self.last_result.build_tst = state
-        elif approve_env == 'Stage':
-            self.last_result.build_stage = state
-        elif approve_env == 'Prod':
-            self.last_result.build_prod = state
+        env.build = state
 
         return state
 
 
-class GhaPollStatusThread(PollStatusThread):
-    config: "GHAConfig"
-    _connection: Repository
-    def __init__(
-            self,
-            config: "GHAConfig",
-            github_conn: Github,
-            last_result: QueryResult,
-            connection: Repository,
-            interval: int = 10
-        ):
-        super().__init__(config, github_conn, connection, last_result, interval)
+class GhaPollStatusThread(PollStatusThread[GHAConfig, Repository]):
 
     def run(self) -> None:
         while True:
@@ -182,50 +168,56 @@ class GhaPollStatusThread(PollStatusThread):
             print(f"running, last run {new_now - now} seconds ago")
             now = new_now
 
-            for e, value in self.config.environments.items():
-                # if value:
-                if e == 'Dev':
-                    self._last_result.enable_dev = bool(value)
-                    if self._last_result.enable_dev:
-                        self._last_result.branch_dev = value.branch
-                    else:
-                        self._last_result.branch_dev = 'master'
-                    state = cast(GhaBuildState, self._last_result.build_dev)
-                    # state = self._last_result.build_dev
-                    # result.deploying_dev = deploying
-                    # result.build_dev = buildDef.latest_build
+            for name, cfg in self.config.environments.items():
+                env = self.last_result.get_env(name)
+                # if env is None:
+                #     continue
+                env.enabled = cfg is not None
+                env.branch = cfg.branch if cfg else 'master'
+                state = cast(GhaBuildState | None, env.build)
+                # # if value:
+                # if e == 'Dev':
+                #     self.last_result.enable_dev = bool(value)
+                #     if self.last_result.enable_dev:
+                #         self.last_result.branch_dev = value.branch
+                #     else:
+                #         self.last_result.branch_dev = 'master'
+                #     state = cast(GhaBuildState, self.last_result.build_dev)
+                #     # state = self._last_result.build_dev
+                #     # result.deploying_dev = deploying
+                #     # result.build_dev = buildDef.latest_build
 
-                elif e == 'Test':
-                    self._last_result.enable_tst = bool(value)
-                    if self._last_result.enable_tst:
-                        self._last_result.branch_tst = value.branch
-                    else:
-                        self._last_result.branch_tst = 'master'
-                    state = cast(GhaBuildState, self._last_result.build_tst)
-                    # state = self._last_result.build_tst
-                    # result.deploying_tst = deploying
-                    # result.build_tst = buildDef.latest_build
-                elif e == 'Stage':
-                    self._last_result.enable_stage = bool(value)
-                    if self._last_result.enable_stage:
-                        self._last_result.branch_stage = value.branch
-                    else:
-                        self._last_result.branch_stage = 'master'
-                    state = cast(GhaBuildState, self._last_result.build_stage)
-                    # state = self._last_result.build_stage
-                    # result.deploying_stage = deploying
-                    # result.build_stage = buildDef.latest_build
-                elif e == 'Prod':
-                    self._last_result.enable_prod = bool(value)
-                    if self._last_result.enable_prod:
-                        self._last_result.branch_prod = value.branch
-                    else:
-                        self._last_result.branch_prod = 'master'
-                    state = cast(GhaBuildState, self._last_result.build_prod)
-                    # state = self._last_result.build_prod
+                # elif e == 'Test':
+                #     self.last_result.enable_tst = bool(value)
+                #     if self.last_result.enable_tst:
+                #         self.last_result.branch_tst = value.branch
+                #     else:
+                #         self.last_result.branch_tst = 'master'
+                #     state = cast(GhaBuildState, self.last_result.build_tst)
+                #     # state = self._last_result.build_tst
+                #     # result.deploying_tst = deploying
+                #     # result.build_tst = buildDef.latest_build
+                # elif e == 'Stage':
+                #     self.last_result.enable_stage = bool(value)
+                #     if self.last_result.enable_stage:
+                #         self.last_result.branch_stage = value.branch
+                #     else:
+                #         self.last_result.branch_stage = 'master'
+                #     state = cast(GhaBuildState, self.last_result.build_stage)
+                #     # state = self._last_result.build_stage
+                #     # result.deploying_stage = deploying
+                #     # result.build_stage = buildDef.latest_build
+                # elif e == 'Prod':
+                #     self.last_result.enable_prod = bool(value)
+                #     if self.last_result.enable_prod:
+                #         self.last_result.branch_prod = value.branch
+                #     else:
+                #         self.last_result.branch_prod = 'master'
+                #     state = cast(GhaBuildState, self.last_result.build_prod)
+                #     # state = self._last_result.build_prod
 
                 if state:
-                    run = self._connection.get_workflow_run(state.run_id)
+                    run = self.connection.get_workflow_run(state.run_id)
                     if run.status == 'completed':
                         deploying = False
                         if run.conclusion == 'success':
@@ -236,7 +228,7 @@ class GhaPollStatusThread(PollStatusThread):
                             state.result = QueryResultStatus.CANCELED.value
                         else:
                             # action_required, neutral, skipped, stale
-                            return
+                            state.result = QueryResultStatus.UNKNOWN.value
                     else:
                         # queued, in_progress, waiting, requested, pending
                         deploying = True
@@ -244,27 +236,29 @@ class GhaPollStatusThread(PollStatusThread):
                 else:
                     deploying = False
 
-                if e == 'Dev':
-                    # result.enable_dev = bool(dev_branch)
-                    # result.branch_dev = dev_branch
-                    self._last_result.deploying_dev = deploying
-                    # result.build_dev = buildDef.latest_build
+                env.deploying = deploying
 
-                elif e == 'Test':
-                    # result.enable_tst = bool(tst_branch)
-                    # result.branch_tst = tst_branch
-                    self._last_result.deploying_tst = deploying
-                    # result.build_tst = buildDef.latest_build
-                elif e == 'Stage':
-                    # result.enable_stage = bool(main_branch)
-                    # result.branch_stage = main_branch
-                    self._last_result.deploying_stage = deploying
-                    # result.build_stage = buildDef.latest_build
-                elif e == 'Prod':
-                    # result.enable_prod = True
-                    # result.branch_prod = None
-                    self._last_result.deploying_prod = deploying
-                    # result.build_prod = buildDef.latest_build
+                # if e == 'Dev':
+                #     # result.enable_dev = bool(dev_branch)
+                #     # result.branch_dev = dev_branch
+                #     self.last_result.deploying_dev = deploying
+                #     # result.build_dev = buildDef.latest_build
+
+                # elif e == 'Test':
+                #     # result.enable_tst = bool(tst_branch)
+                #     # result.branch_tst = tst_branch
+                #     self.last_result.deploying_tst = deploying
+                #     # result.build_tst = buildDef.latest_build
+                # elif e == 'Stage':
+                #     # result.enable_stage = bool(main_branch)
+                #     # result.branch_stage = main_branch
+                #     self.last_result.deploying_stage = deploying
+                #     # result.build_stage = buildDef.latest_build
+                # elif e == 'Prod':
+                #     # result.enable_prod = True
+                #     # result.branch_prod = None
+                #     self.last_result.deploying_prod = deploying
+                #     # result.build_prod = buildDef.latest_build
 
             # At the end of the thread execution, wait a bit and then poll again
             if self.stoprequest.wait(self.delay):

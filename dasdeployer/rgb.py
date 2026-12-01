@@ -44,6 +44,8 @@ _KEY2_RANGE = slice(_KEY2_START, _KEY2_END)
 
 class Color:
     RED = (255, 0, 0)
+    ORANGE = (255, 128, 0)
+    PURPLE = (128, 0, 255)
     GREEN = (0, 255, 0)
     BLUE = (0, 0, 255)
     WHITE = (255, 255, 255)

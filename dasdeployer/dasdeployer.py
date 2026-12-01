@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import argparse
+import functools
 import importlib
 import socket
 from time import sleep, time
 from typing import TYPE_CHECKING, Any, cast
 
+from envs import ENV_ATTRS, ENVS, EnvKey
 from hardware import INTERFACES, create_hardware
 from pipelines import BuildState, Pipelines, QueryResult, QueryResultStatus
 from rgb import Color
@@ -28,6 +30,7 @@ DAS_CONFIGS: list[Any] = []
 key_one_time = 0.0
 key_two_time = 0.0
 
+# active_environment: EnvKey | None = None
 active_environment = None
 last_result = QueryResult()
 keys_enabled = True
@@ -119,23 +122,23 @@ def reload_pipes() -> None:
     )
 
 
-def dev_deploy() -> None:
-    deploy_question("Dev")
+# def dev_deploy() -> None:
+#     deploy_question("Dev")
 
 
-def test_deploy() -> None:
-    deploy_question("Test")
+# def test_deploy() -> None:
+#     deploy_question("Test")
 
 
-def stage_deploy() -> None:
-    deploy_question("Stage")
+# def stage_deploy() -> None:
+#     deploy_question("Stage")
 
 
-def prod_deploy() -> None:
-    deploy_question("Prod")
+# def prod_deploy() -> None:
+#     deploy_question("Prod")
 
 
-def deploy_question(environment: str) -> None:
+def deploy_question(environment: EnvKey) -> None:
     print("Toggle up")
     print(environment)
     global active_environment
@@ -187,12 +190,15 @@ def deploy_question2() -> None:
 
     if environment in ('Dev', 'Test', 'Stage'):
         line2 = "Deploy branch"
-        if environment == 'Dev' and last_result.branch_dev:
-            line3 = last_result.branch_dev
-        elif environment == 'Test' and last_result.branch_tst:
-            line3 = last_result.branch_tst
-        elif environment == 'Stage' and last_result.branch_stage:
-            line3 = last_result.branch_stage
+        env = last_result.get_env(environment)
+        if env.branch:
+            line3 = env.branch
+        # if environment == 'Dev' and last_result.dev.branch:
+        #     line3 = last_result.dev.branch
+        # elif environment == 'Test' and last_result.test.branch:
+        #     line3 = last_result.test.branch
+        # elif environment == 'Stage' and last_result.stage.branch:
+        #     line3 = last_result.stage.branch
         else:
             line3 = ""
         line4 = f"to {environment}?"
@@ -208,17 +214,23 @@ def deploy_question2() -> None:
 
 def deploy() -> None:
     # Find what we should be deploying.
-    deploy_env = None
-    if (hw.toggles.prod.value):
-        deploy_env = "Prod"
-    elif (hw.toggles.test.value):
-        deploy_env = "Test"
-    elif (hw.toggles.stage.value):
-        deploy_env = "Stage"
-    elif (hw.toggles.dev.value):
-        deploy_env = "Dev"
+    # deploy_env = None
+    for key in reversed(ENVS):
+        if hw.toggles[key.lower()].value:
+            deploy_env = key
+            break
     else:
         return
+    # if (hw.toggles.prod.value):
+    #     deploy_env = "Prod"
+    # elif (hw.toggles.test.value):
+    #     deploy_env = "Test"
+    # elif (hw.toggles.stage.value):
+    #     deploy_env = "Stage"
+    # elif (hw.toggles.dev.value):
+    #     deploy_env = "Dev"
+    # else:
+    #     return
 
     # Approve it.
 
@@ -320,17 +332,17 @@ def toggle_keys() -> None:
     )
 
 
+BUILD_COLORS: dict[str, tuple[int, int, int]] = {
+    QueryResultStatus.SUCCEEDED: Color.GREEN,
+    QueryResultStatus.FAILED: Color.RED,
+    QueryResultStatus.CANCELED: Color.WHITE,
+    QueryResultStatus.PARTIAL: Color.YELLOW,
+    QueryResultStatus.UNKNOWN: Color.PURPLE,
+}
+
+
 def get_build_color(build_result: BuildState) -> tuple[int, int, int]:
-    if build_result:
-        if (build_result.result == QueryResultStatus.SUCCEEDED):
-            return Color.GREEN
-        elif (build_result.result == QueryResultStatus.FAILED):
-            return Color.RED
-        elif (build_result.result == QueryResultStatus.CANCELED):
-            return Color.WHITE
-        elif (build_result.result == QueryResultStatus.PARTIAL):
-            return Color.YELLOW
-    return Color.OFF
+    return BUILD_COLORS.get(build_result.result, Color.OFF)
 
 
 def deploy_in_progress(build: BuildState, environment: str) -> None:
@@ -344,7 +356,7 @@ def deploy_in_progress(build: BuildState, environment: str) -> None:
     )
 
 
-def deploy_finished(result: QueryResult, build: BuildState, environment: str) -> None:
+def deploy_finished(build: BuildState, environment: str) -> None:
     print("Finished")
     hw.rgb.fillButton(Color.WHITE)
     hw.rgb.pulseRing(get_build_color(build))
@@ -440,59 +452,93 @@ def exit_demo() -> None:
     demo_mode = False
 
 
+# def env_rows(result: QueryResult):
+
+
+
 def update_display(result: QueryResult) -> None:
     if result is None:
         return
 
-    elif (hw.toggles.dev.value):
-        # Dev switch is up
-        if (result.deploying_dev and result.build_dev):
-            # Dev deployment in progress
-            deploy_in_progress(result.build_dev, "Dev")
-        elif result.build_dev:
-            # Dev deployment is finished
-            deploy_finished(result, result.build_dev, "Dev")
-        else:
-            pass
+    for key in reversed(ENVS):
+        if hw.toggles[key.lower()].value:
+            env = result.get_env(key)
+            if env.deploying and env.build:
+                deploy_in_progress(env.build, key)
+            elif env.build:
+                deploy_finished(env.build, key)
+            break
 
-    elif (hw.toggles.test.value):
-        # Test switch is up
-        if (result.deploying_tst and result.build_tst):
-            # Test deployment in progress
-            deploy_in_progress(result.build_tst, "Test")
-        elif result.build_tst:
-            deploy_finished(result, result.build_tst, "Test")
-        else:
-            pass
 
-    elif (hw.toggles.stage.value):
-        # Stage switch is up
-        if (result.deploying_stage and result.build_stage):
-            # Stage deployment in progress
-            deploy_in_progress(result.build_stage, "Staging")
-        elif result.build_stage:
-            # Stage deployment is finished
-            deploy_finished(result, result.build_stage, "Staging")
-        else:
-            pass
+    # envs = (
+    #     (hw.toggles.dev, result.dev, "Dev"),
+    #     (hw.toggles.test, result.test, "Test"),
+    #     (hw.toggles.stage, result.stage, "Stage"),
+    #     (hw.toggles.prod, result.prod, "Prod"),
+    # )
 
-    elif (hw.toggles.prod.value):
-        # Prod switch is up
-        if (result.deploying_prod and result.build_prod):
-            # Prod deployment in progress
-            deploy_in_progress(result.build_prod, "Prod")
-        elif result.build_prod:
-            # Prod deoployment is finished
-            deploy_finished(result, result.build_prod, "Prod")
-        else: pass
-
+    # for toggle, env, name in envs:
+    #     if toggle.value:
+    #         if env.deploying and env.build:
+    #             deploy_in_progress(env.build, name)
+    #         elif env.build:
+    #             deploy_finished(result, env.build, name)
+    #         break
     else:
+        # no toggle is up
         hw.rgb.fillButton(Color.GREEN)
         hw.rgb.fillRing(Color.OFF)
-        hw.lcd.message = format_lcd_message(
-            TITLE,
-            DAS_CONFIGS[select_project_index].name
-        )
+        hw.lcd.message = format_lcd_message(TITLE, DAS_CONFIGS[select_project_index].name)
+
+    # elif (hw.toggles.dev.value):
+    #     # Dev switch is up
+    #     if (result.dev.deploying and result.dev.build):
+    #         # Dev deployment in progress
+    #         deploy_in_progress(result.dev.build, "Dev")
+    #     elif result.dev.build:
+    #         # Dev deployment is finished
+    #         deploy_finished(result, result.dev.build, "Dev")
+    #     else:
+    #         pass
+
+    # elif (hw.toggles.test.value):
+    #     # Test switch is up
+    #     if (result.test.deploying and result.test.build):
+    #         # Test deployment in progress
+    #         deploy_in_progress(result.test.build, "Test")
+    #     elif result.test.build:
+    #         deploy_finished(result, result.test.build, "Test")
+    #     else:
+    #         pass
+
+    # elif (hw.toggles.stage.value):
+    #     # Stage switch is up
+    #     if (result.stage.deploying and result.stage.build):
+    #         # Stage deployment in progress
+    #         deploy_in_progress(result.stage.build, "Stage")
+    #     elif result.stage.build:
+    #         # Stage deployment is finished
+    #         deploy_finished(result, result.stage.build, "Stage")
+    #     else:
+    #         pass
+
+    # elif (hw.toggles.prod.value):
+    #     # Prod switch is up
+    #     if (result.prod.deploying and result.prod.build):
+    #         # Prod deployment in progress
+    #         deploy_in_progress(result.prod.build, "Prod")
+    #     elif result.prod.build:
+    #         # Prod deoployment is finished
+    #         deploy_finished(result, result.prod.build, "Prod")
+    #     else: pass
+
+    # else:
+    #     hw.rgb.fillButton(Color.GREEN)
+    #     hw.rgb.fillRing(Color.OFF)
+    #     hw.lcd.message = format_lcd_message(
+    #         TITLE,
+    #         DAS_CONFIGS[select_project_index].name
+    #     )
 
 
 def toggle_main_on() -> None:
@@ -512,15 +558,20 @@ def toggle_main_on() -> None:
             button.when_pressed = None
     hw.switch_lights.off()
 
-    hw.toggles.dev.when_pressed = dev_deploy
-    hw.toggles.test.when_pressed = test_deploy
-    hw.toggles.stage.when_pressed = stage_deploy
-    hw.toggles.prod.when_pressed = prod_deploy
+    for key in ENVS:
+        toggle = hw.toggles[key.lower()]
+        toggle.when_pressed = functools.partial(deploy_question, key)
+        toggle.when_released = toggle_release
 
-    hw.toggles.dev.when_released = toggle_release
-    hw.toggles.test.when_released = toggle_release
-    hw.toggles.stage.when_released = toggle_release
-    hw.toggles.prod.when_released = toggle_release
+    # hw.toggles.dev.when_pressed = dev_deploy
+    # hw.toggles.test.when_pressed = test_deploy
+    # hw.toggles.stage.when_pressed = stage_deploy
+    # hw.toggles.prod.when_pressed = prod_deploy
+
+    # hw.toggles.dev.when_released = toggle_release
+    # hw.toggles.test.when_released = toggle_release
+    # hw.toggles.stage.when_released = toggle_release
+    # hw.toggles.prod.when_released = toggle_release
 
 
 def toggle_main_off() -> None:
@@ -575,10 +626,12 @@ def app_main() -> None:
             # result = pipes.get_status()
 
             # Set the state of the approval toggle LED's
-            hw.toggle_lights.dev.value = last_result.enable_dev
-            hw.toggle_lights.test.value = last_result.enable_tst
-            hw.toggle_lights.stage.value = last_result.enable_stage
-            hw.toggle_lights.prod.value = last_result.enable_prod
+            for key in ENVS:
+                hw.toggle_lights[key.lower()].value = last_result.get_env(key).enabled
+            # hw.toggle_lights.dev.value = last_result.dev.enabled
+            # hw.toggle_lights.test.value = last_result.test.enabled
+            # hw.toggle_lights.stage.value = last_result.stage.enabled
+            # hw.toggle_lights.prod.value = last_result.prod.enabled
 
             # update_display(last_result)
             # sleep(1)
@@ -620,7 +673,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--mock-build-seconds", type=int, metavar="SECONDS",
         help="how long builds take (default: 8)")
     mock.add_argument(
-        "--mock-disable", action="append", default=[], choices=("dev", "test", "stage", "prod"),
+        "--mock-disable", action="append", default=[], choices=ENV_ATTRS,
         metavar="ENV", help="start with an environment unavailable (dev, test, stage or prod); repeatable")
 
     args = parser.parse_args(argv)

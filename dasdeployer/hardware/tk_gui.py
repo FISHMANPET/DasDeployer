@@ -20,6 +20,8 @@ import tkinter as tk
 import traceback
 from tkinter import ttk
 
+from envs import ENV_ATTRS, ENVS
+
 # Pixel ranges, matching rgb.py
 RING = range(0, 32)
 BUTTON = range(32, 40)
@@ -31,11 +33,11 @@ UNLIT = "#202020"
 
 SWITCHES = [("red", "#ff3030", "R"), ("yellow", "#ffd21f", "Y"),
             ("green", "#2ee05a", "G"), ("blue", "#2f80ff", "B")]
-TOGGLES = [("dev", "Dev", "D"), ("test", "Test", "T"), ("stage", "Stage", "S"), ("prod", "Prod", "P")]
+TOGGLES = [(k.lower(), k, k[0]) for k in ENVS]
 
 KEYMAP_MOMENTARY = {"r": "red", "y": "yellow", "g": "green", "b": "blue",
                     "1": "key1", "2": "key2", "space": "big"}
-KEYMAP_TOGGLE = {"d": "dev", "t": "test", "s": "stage", "p": "prod"}
+KEYMAP_TOGGLE = {k[0]: k for k in ENV_ATTRS}
 
 # Lines printed to stdout/stderr, mirrored into the log pane
 LOG_LINES: "queue.Queue[str]" = queue.Queue()
@@ -125,10 +127,9 @@ class SimulatorGUI:
         self.devices = {
             "red": hw.switches.red, "yellow": hw.switches.yellow,
             "green": hw.switches.green, "blue": hw.switches.blue,
-            "dev": hw.toggles.dev, "test": hw.toggles.test,
-            "stage": hw.toggles.stage, "prod": hw.toggles.prod,
             "key1": hw.keys.one, "key2": hw.keys.two,
             "big": hw.big_button,
+            **{a: hw.toggles[a] for a in ENV_ATTRS}
         }
         self._held = set()          # momentary inputs currently pressed
         self._keys_down = set()     # keyboard keys down (to ignore auto-repeat)
@@ -239,7 +240,7 @@ class SimulatorGUI:
             lf.pack(fill="x")
             ttk.Label(lf, text="Environments enabled:").grid(row=0, column=0, sticky="w", padx=6, pady=4)
             self._env_vars = []
-            for i, env in enumerate(("Dev", "Test", "Stage", "Prod")):
+            for i, env in enumerate(ENVS):
                 var = tk.BooleanVar(value=BACKEND.enabled[env])
                 ttk.Checkbutton(lf, text=env, variable=var,
                                 command=lambda e=env, v=var: BACKEND.set_enabled(e, v.get())

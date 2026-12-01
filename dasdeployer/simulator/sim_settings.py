@@ -11,6 +11,7 @@ from config import (
     Paramater,
     PromptedParameter,  # noqa: F401  (used by the commented example)
 )
+from envs import EnvKey
 
 from simulator.mock_pipelines import MockPipelines
 
@@ -25,12 +26,12 @@ def sim_env(name: str, branch: str, **kwargs) -> Environment:
     )
 
 
-def sim_config(name: str, environments: "dict[str, Environment | None]") -> DasDeployerConfig:
+def sim_config(name: str, environments: dict[EnvKey, Environment | None]) -> DasDeployerConfig:
     """Config wired to MockPipelines; the GitHub fields are never used."""
     return DasDeployerConfig(
         name=name,
         github_repo="sim/sim",
-        github_pat="",
+        github_pat="sim",
         github_url=None,
         pipeline_class=MockPipelines,
         environments=environments,

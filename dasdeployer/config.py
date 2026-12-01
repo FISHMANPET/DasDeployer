@@ -7,7 +7,7 @@ should import from this module rather than defining their own copies.
 """
 from dataclasses import dataclass
 
-# from typing import Optional, Dict, List
+from envs import EnvKey
 
 
 @dataclass
@@ -42,7 +42,7 @@ class DasDeployerConfig:
     github_pat: str
     github_url: str | None
     pipeline_class: type
-    environments: dict[str, Environment | None]
+    environments: dict[EnvKey, Environment | None]
 
 
 @dataclass

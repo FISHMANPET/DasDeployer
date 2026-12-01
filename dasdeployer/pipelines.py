@@ -4,10 +4,12 @@
 from __future__ import annotations
 
 import threading
-from dataclasses import dataclass
+from abc import ABC, abstractmethod
+from dataclasses import dataclass, field
 from enum import Enum
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Generic, TypeVar
 
+from envs import EnvKey
 from github import Auth, Github
 
 # from operator import attrgetter
@@ -26,6 +28,7 @@ class QueryResultStatus(str, Enum):
     FAILED = "Build failed"
     CANCELED = "Build canceled"
     PARTIAL = "Build partially succeeded"
+    UNKNOWN = "Unknown state"
 
 @dataclass
 class BuildState:
@@ -54,82 +57,102 @@ class BuildState:
 #         self.branch_prod: Optional[str] = None
 
 @dataclass
-class QueryResult:
-    enable_dev = False
-    enable_tst = False
-    enable_stage = False
-    enable_prod = False
-    deploying_dev = False
-    deploying_tst = False
-    deploying_stage = False
-    deploying_prod = False
-    build_dev: BuildState | None = None
-    build_tst: BuildState | None = None
-    build_stage: BuildState | None = None
-    build_prod: BuildState | None = None
-    branch_dev: str | None = None
-    branch_tst: str | None = None
-    branch_stage: str | None = None
-    branch_prod: str | None = None
-    changed = False
+class EnvState:
+    enabled: bool = False
+    deploying: bool = False
+    build: BuildState | None = None
+    branch: str | None = None
+    _parent: QueryResult | None = field(default=None, repr=False, compare=False)
 
     def __setattr__(self, name: str, value: Any) -> None:
-        if self.__getattribute__(name) == value:
-            pass
-        else:
-            super().__setattr__(name, value)
-            super().__setattr__('changed', True)
+        if getattr(self, name, None) == value:
+            return
+        super().__setattr__(name, value)
+        if name != '_parent' and self._parent is not None:
+            self._parent.changed = True
+
+@dataclass
+class QueryResult:
+    dev: EnvState = field(default_factory=EnvState)
+    test: EnvState = field(default_factory=EnvState)
+    stage: EnvState = field(default_factory=EnvState)
+    prod: EnvState = field(default_factory=EnvState)
+    changed = False
+
+    def __post_init__(self) -> None:
+        for env in (self.dev, self.test, self.stage, self.prod):
+            env._parent = self
 
     def reset(self) -> None:
-        super().__setattr__('changed', False)
+        self.changed = False
 
-class Pipelines:
-    _poll_thread: PollStatusThread | None
-    config: DasDeployerConfig
+    def get_env(self, key: EnvKey) -> EnvState:
+        return getattr(self, key.lower())
+
+ConfigT = TypeVar("ConfigT", bound="DasDeployerConfig")
+ConnT = TypeVar("ConnT", bound = "Api | Connection | Repository | None")
+
+class Pipelines(ABC, Generic[ConfigT, ConnT]):
+    _poll_thread: PollStatusThread[ConfigT, ConnT] | None
+    config: ConfigT
     github_conn: Github
     last_result: QueryResult
-    connection: Api | Connection | Repository
+    connection: ConnT
 
     def __init__(
         self,
-        config: DasDeployerConfig,
-        poll_thread_class: type,
-        connection: Api | Connection | None,
+        config: ConfigT,
+        # poll_thread_class: type,
+        # connection: ConnT,
 
     ):
-        self._poll_thread = None
+        # self._poll_thread = None
         self.config = config
         self.last_result = QueryResult()
-        self._poll_thread_class = poll_thread_class
+        self._poll_thread = None
+        self.github_conn = self._create_github_conn()
+        self.connection = self._create_connection()
+        # self._poll_thread_class = poll_thread_class
         # self.connection = connection
-        gh_auth = Auth.Token(config.github_pat)
-        # github_args = {'login_or_token': config.github_pat}
-        if config.github_url:
-            self.github_conn = Github(auth=gh_auth, base_url=config.github_url)
+        # gh_auth = Auth.Token(config.github_pat)
+        # # github_args = {'login_or_token': config.github_pat}
+        # if config.github_url:
+        #     self.github_conn = Github(auth=gh_auth, base_url=config.github_url)
+        # else:
+        #     self.github_conn = Github(auth=gh_auth)
+        # if connection is None:
+        #     self.connection = self.github_conn.get_repo(self.config.github_repo)
+        # else:
+        #     self.connection = connection
+
+    def _create_github_conn(self) -> Github:
+        gh_auth = Auth.Token(self.config.github_pat)
+        if self.config.github_url:
+            return Github(auth=gh_auth, base_url=self.config.github_url)
         else:
-            self.github_conn = Github(auth=gh_auth)
-        if connection is None:
-            self.connection = self.github_conn.get_repo(self.config.github_repo)
-        else:
-            self.connection = connection
+            return Github(auth=gh_auth)
+
+    @abstractmethod
+    def _create_connection(self) -> ConnT: ...
+
+    @abstractmethod
+    def _create_poll_thread(self) -> PollStatusThread[ConfigT, ConnT]: ...
+
+    # @property
+    # def config(self) -> DasDeployerConfig:
+    #     return self._config
 
     def get_status(self) -> QueryResult:
         if self._poll_thread is None:
-            self._poll_thread = self._poll_thread_class(
-                config=self.config,
-                github_conn=self.github_conn,
-                last_result=self.last_result,
-                connection=self.connection,
-                interval=10,
-            )
+            self._poll_thread = self._create_poll_thread()
             self._poll_thread.start()
-        return self._poll_thread._last_result
+        return self.last_result
 
     def stop(self) -> None:
         if self._poll_thread:
             self._poll_thread.stop()
 
-    def approve(self, approve_env: str, params: dict[str, str]) -> BuildState | None:
+    def approve(self, approve_env: EnvKey, params: dict[str, str]) -> BuildState | None:
         print("Approve env:" + approve_env)
         raise NotImplementedError
         # print("Approve env:" + approve_env)
@@ -168,12 +191,12 @@ class Pipelines:
         # return build_result.build_number
 
 
-class PollStatusThread(threading.Thread):
+class PollStatusThread(threading.Thread, Generic[ConfigT, ConnT]):
     def __init__(
         self,
-        config: DasDeployerConfig,
+        config: ConfigT,
         github_conn: Github,
-        connection: Api | Connection | Repository,
+        connection: ConnT,
         last_result: QueryResult,
         interval: int = 10
     ):
@@ -186,8 +209,8 @@ class PollStatusThread(threading.Thread):
         self.delay = interval
 
         self.config = config
-        self._github_conn = github_conn
-        self._connection = connection
+        self.github_conn = github_conn
+        self.connection = connection
 
         # self._connection = Connection(
         #     base_url=config.ado_org_url,
@@ -196,7 +219,7 @@ class PollStatusThread(threading.Thread):
         # self._build_client = self._connection.clients.get_build_client()
         # # self._rm_client = self._connection.clients.get_release_client()
 
-        self._last_result = last_result
+        self.last_result = last_result
 
     def start(self) -> None:
         self.stoprequest.clear()

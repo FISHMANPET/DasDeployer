@@ -18,11 +18,21 @@ import threading
 import time
 import traceback
 
-from hardware.base import Button, ButtonBoard, DasHardware, Keypad, Lcd, Led, LedBoard, System
+from envs import ENV_ATTRS
 from rgb import RGBButton
 
+from hardware.base import (
+    Button,
+    ButtonBoard,
+    DasHardware,
+    Keypad,
+    Lcd,
+    Led,
+    LedBoard,
+    System,
+)
+
 COLORS = ("red", "yellow", "green", "blue")
-ENVS = ("dev", "test", "stage", "prod")
 NUM_PIXELS = 72
 
 # Exit code a simulator child process uses to ask the supervisor for a restart
@@ -554,8 +564,8 @@ class TkHardware(DasHardware):
         self.mock_pipelines = mock_pipelines
         self.switch_lights = TkLedBoard({name: TkLed(pwm=True) for name in COLORS})
         self.switches = TkButtonBoard({name: TkButton(hold_time=5) for name in COLORS})
-        self.toggle_lights = TkLedBoard({name: TkLed() for name in ENVS})
-        self.toggles = TkButtonBoard({name: TkButton(pull_up=False) for name in ENVS})
+        self.toggle_lights = TkLedBoard({name: TkLed() for name in ENV_ATTRS})
+        self.toggles = TkButtonBoard({name: TkButton(pull_up=False) for name in ENV_ATTRS})
         self.keys = TkButtonBoard({"one": TkButton(), "two": TkButton()})
         self.leds = TkLedBoard({"switch_lights": self.switch_lights,
                                 "toggle_lights": self.toggle_lights})

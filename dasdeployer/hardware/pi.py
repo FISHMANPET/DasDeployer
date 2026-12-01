@@ -9,19 +9,18 @@ gpiozero devices, the HD44780 LCD, the NeoPixel matrix and the Arduino keypad.
 from subprocess import check_call
 from time import sleep
 
+from envs import ENV_ATTRS
 from gpiozero import PWMLED, ButtonBoard, CPUTemperature, LEDBoard
 from gpiozero import Button as GzButton
-from serial import Serial
-
-from hardware.base import Button, DasHardware, Keypad, Led
-from hardware.base import ButtonBoard as BaseButtonBoard
-from hardware.base import LedBoard as BaseLedBoard
-from hardware.base import System
 from lcd import LCD_HD44780_I2C
 from rgb import RGBButton
+from serial import Serial
+
+from hardware.base import Button, DasHardware, Keypad, Led, System
+from hardware.base import ButtonBoard as BaseButtonBoard
+from hardware.base import LedBoard as BaseLedBoard
 
 COLORS = ("red", "yellow", "green", "blue")
-ENVS = ("dev", "test", "stage", "prod")
 KEYS = ("one", "two")
 
 
@@ -333,8 +332,8 @@ class PiHardware(DasHardware):
             switch_light, {name: PiLed(getattr(switch_light, name)) for name in COLORS})
         self.switches = PiButtonBoard(switch, COLORS)
         self.toggle_lights = PiLedBoard(
-            toggle_light, {name: PiLed(getattr(toggle_light, name)) for name in ENVS})
-        self.toggles = PiButtonBoard(toggle, ENVS)
+            toggle_light, {name: PiLed(getattr(toggle_light, name)) for name in ENV_ATTRS})
+        self.toggles = PiButtonBoard(toggle, ENV_ATTRS)
         self.keys = PiButtonBoard(keys, KEYS)
         self.leds = PiLedBoard(
             LEDBoard(switch_light, toggle_light),
